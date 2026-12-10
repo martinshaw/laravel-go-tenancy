@@ -1,0 +1,35 @@
+# laravel-go-tenancy
+
+> Multi-tenancy package for Laravel Go (`go.laravel.com`): identify a tenant from the incoming request, initialize a request-scoped tenant context, and isolate tenant databases, caches, files, sessions, and queues.
+
+Module: `github.com/martinshaw/laravel-go-tenancy` (Go 1.27+, MIT License). Install with `go get github.com/martinshaw/laravel-go-tenancy`.
+
+## Key Features & Isolation
+
+- **Fail-closed routing**: unknown hosts, paths, or headers return 404 by default (`OnCentral`, `PreventCentral`, `CentralRoute`, `UniversalRoute`, `ByDomain`, or early identification).
+- **Multi-database (default)**: dedicated database per tenant with pooled `db.Open` connections keyed by tenant ID and closed on delete; `tenancy.Central(ctx)` grants explicit central DB access.
+- **Single-database (opt-in)**: `tenancy.BelongsToTenant` refuses queries without an active tenant context.
+- **Resource isolation**: cache, filesystem, session, and queue bootstrappers namespace keys and paths by tenant ID (`..` escapes rejected).
+
+## Documentation
+
+- [Documentation Home](https://martinshaw.github.io/laravel-go-tenancy/): Overview, requirements, and quick start
+- [Introduction](https://martinshaw.github.io/laravel-go-tenancy/docs/introduction/): Multi-tenancy architecture for Laravel Go
+- [Getting Started](https://martinshaw.github.io/laravel-go-tenancy/docs/getting-started/): Installation, central migrations, and route setup
+- [How It Works](https://martinshaw.github.io/laravel-go-tenancy/docs/how-it-works/): Request lifecycle and tenant context initialization
+- [Configuration](https://martinshaw.github.io/laravel-go-tenancy/docs/configuration/): `tenancy.Config` options and drivers
+- [Security & Isolation](https://martinshaw.github.io/laravel-go-tenancy/docs/security/): Fail-closed guarantees and isolation boundaries
+- [Tenants & Domains](https://martinshaw.github.io/laravel-go-tenancy/docs/tenants-and-domains/): Managing tenant models and domain bindings
+- [Identification](https://martinshaw.github.io/laravel-go-tenancy/docs/identification/): Domain, subdomain, path, header/request identification modes
+- [Bootstrappers](https://martinshaw.github.io/laravel-go-tenancy/docs/bootstrappers/): Database, cache, files, sessions, and queue bootstrappers
+- [Multi-Database Tenancy](https://martinshaw.github.io/laravel-go-tenancy/docs/multi-database/): Dedicated per-tenant databases and migrations
+- [Single-Database Tenancy](https://martinshaw.github.io/laravel-go-tenancy/docs/single-database/): Shared DB isolation with `BelongsToTenant`
+
+## Optional
+
+- [Events & Pipelines](https://martinshaw.github.io/laravel-go-tenancy/docs/events/): Lifecycle events and pipeline hooks
+- [Commands](https://martinshaw.github.io/laravel-go-tenancy/docs/commands/): Artisan-style tenant management commands
+- [Testing](https://martinshaw.github.io/laravel-go-tenancy/docs/testing/): Testing multi-tenant routes and isolation
+- [Laravel Herd Local Aliases](https://martinshaw.github.io/laravel-go-tenancy/docs/herd/): Local `.test` domain handling
+- [Examples](https://martinshaw.github.io/laravel-go-tenancy/docs/examples/): Runnable demos (`saas-helpdesk`, domain, path, subdomain, origin)
+- [GitHub Repository](https://github.com/martinshaw/laravel-go-tenancy): Source code and [Go Reference](https://pkg.go.dev/github.com/martinshaw/laravel-go-tenancy)
