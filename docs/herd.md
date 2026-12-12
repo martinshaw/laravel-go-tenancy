@@ -52,6 +52,7 @@ Helpers:
 | `pkg.EnsureHerdAlias(ctx, host)` | Rewrite (when active) and run `herd link`; returns the local hostname |
 | `pkg.HerdActive()` | Whether rewrite and CLI aliases are in effect right now |
 | `pkg.DeleteDomain(host)` | Accepts production or local form (`tenant.example.com` or `….test`) |
+| `pkg.UpdateDomain(old, new)` | Rewrites `new` when active, unlinks old / links new, returns stored host |
 
 ## When it runs
 
@@ -118,8 +119,9 @@ the check runs on the **rewritten** local hostname.
 - **Single-domain** (`Identification.SingleDomainTenants`): set `tenant.Domain`
   before `CreateTenant`. The package rewrites it when Herd is active.
 - **Multi-domain**: call `CreateDomain`; use the returned string for redirects.
-  `DeleteTenant` removes domain rows and unlinks every Herd alias for that
-  tenant.
+  `UpdateDomain` unlinks the old alias and links the new one when Herd is
+  active. `DeleteTenant` removes domain rows and unlinks every Herd alias for
+  that tenant.
 
 ## Manual verification on a Herd machine
 

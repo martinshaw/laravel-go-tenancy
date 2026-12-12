@@ -31,6 +31,7 @@ env value to stick.
 | `TENANCY_DATABASE_TEMPLATE_URL` | Tenant URL template; use `{database}` |
 | `TENANCY_DATABASE_NAME_PREFIX` | Prefix for generated DB names (default `tenant`) |
 | `TENANCY_DATABASE_MAX_CONNECTIONS` | Pool size per tenant (default `5`) |
+| `TENANCY_DATABASE_PERMISSION_CONTROLLED` | Per-tenant PostgreSQL LOGIN roles (default `false`) |
 | `TENANCY_MIGRATE_CONCURRENCY` | Parallelism for tenant migrate commands (default `4`) |
 | `TENANCY_SINGLE_DATABASE` | Enable single-DB mode |
 | `TENANCY_HEADER` | Request-data header (default `X-Tenant`) |
@@ -53,9 +54,10 @@ env value to stick.
 | Field | Notes |
 | --- | --- |
 | `Drivers` | Required for multi-database mode |
+| `Database.PermissionControlled` | Opt-in PostgreSQL per-tenant roles (default `false`) |
 | `TenantMigrations` | Migrations applied to each tenant database |
 | `TenantSeed` | Optional function for `tenants:seed` |
-| `Bootstrappers` | Override the default set; see [Bootstrappers](bootstrappers.md) |
+| `Bootstrappers` | Override the default set; see [Bootstrappers](bootstrappers.md) (add `RootURL` explicitly when needed) |
 | `CreatePipeline` / `DeletePipeline` | Replace default provision/teardown jobs; see [Events and pipelines](events.md) |
 | `AutoProvision` / `AutoTeardown` | Default `true` |
 | `Identification.EarlyIdentification` | Opt-in early ID (default `false`) |

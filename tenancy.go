@@ -32,6 +32,7 @@ type Package struct {
 	pool      *database.Pool
 	template  string
 	basePath  string
+	appURL    string
 	appEnv    config.Environment
 	herd      *herd.Syncer
 }
@@ -73,6 +74,7 @@ func (p *Package) Register(app *laravel.Registrar) error {
 		p.template = appCfg.Database.URL
 	}
 	p.basePath = appCfg.App.BasePath
+	p.appURL = appCfg.App.URL
 	p.appEnv = appCfg.App.Env
 	p.pool = database.NewPool(cfg.Drivers, cfg.Database.MaxConnectionsPerTenant, cfg.Database.IdleTimeout, p.basePath)
 	p.herd = &herd.Syncer{
@@ -147,6 +149,24 @@ func (p *Package) wireBootstrappers(list []Bootstrapper) []Bootstrapper {
 			if v.URL == nil {
 				v.URL = p.tenantURL
 			}
+			out = append(out, v)
+		case bootstrappers.RootURL:
+			if v.AppURL == "" {
+				v.AppURL = p.appURL
+			}
+			if v.Central == nil {
+				v.Central = Central
+			}
+			v.SingleDomain = p.cfg.Identification.SingleDomainTenants
+			out = append(out, v)
+		case *bootstrappers.RootURL:
+			if v.AppURL == "" {
+				v.AppURL = p.appURL
+			}
+			if v.Central == nil {
+				v.Central = Central
+			}
+			v.SingleDomain = p.cfg.Identification.SingleDomainTenants
 			out = append(out, v)
 		default:
 			out = append(out, b)
@@ -339,6 +359,15 @@ func (p *Package) EnsureTenant() identification.EnsureInitialized {
 	return identification.EnsureInitialized{Check: Initialized}
 }
 
+// ScopeSessions returns opt-in middleware that binds the HTTP session to the
+// current tenant id (session key tenancy_tenant_id). Apply on tenant route
+// groups after StartSession; not registered globally.
+func (p *Package) ScopeSessions() identification.ScopeSessions {
+	return identification.ScopeSessions{
+		TenantFrom: TenantFrom,
+	}
+}
+
 // CreateTenant creates a tenant row and runs the create pipeline when enabled.
 // When tenant.Domain is set, it may be rewritten onto the Herd TLD in local
 // Herd setups (tenant.example.com → tenant.example.com.test) so redirects that
@@ -413,7 +442,44 @@ func (p *Package) DeleteDomain(ctx context.Context, host string) error {
 	}
 	_ = event.Dispatch(ctx, events.DomainDeleted{Domain: existing})
 	p.removeHerdAlias(ctx, existing.Domain)
+	identification.InvalidateTenant(central, models.Tenant{ID: existing.TenantID}, existing.Domain)
 	return nil
+}
+
+// UpdateDomain renames a hostname on the domains table. When Herd aliases are
+// active, newHost is rewritten onto the Herd TLD, the old alias is unlinked,
+// and the new alias is linked. Invalidates resolver cache entries for both
+// hosts and dispatches events.DomainUpdated. Returns the stored new hostname.
+func (p *Package) UpdateDomain(ctx context.Context, oldHost, newHost string) (string, error) {
+	oldHost = identification.NormalizeHost(oldHost)
+	newHost = identification.NormalizeHost(newHost)
+	if oldHost == "" || newHost == "" {
+		return "", fmt.Errorf("tenancy: invalid domain")
+	}
+	central := Central(ctx)
+	existing, err := p.findDomain(central, oldHost)
+	if err != nil {
+		return "", err
+	}
+	storedNew := p.LocalDomain(newHost)
+	if identification.IsCentral(storedNew, p.cfg.CentralDomains) {
+		return "", fmt.Errorf("tenancy: domain %q is a central domain", storedNew)
+	}
+	if storedNew == existing.Domain {
+		return storedNew, nil
+	}
+	if _, err := model.Query[models.Domain]().WhereEq("domain", existing.Domain).Update(central, db.Values{
+		"domain": storedNew,
+	}); err != nil {
+		return "", err
+	}
+	updated := existing
+	updated.Domain = storedNew
+	p.removeHerdAlias(ctx, existing.Domain)
+	p.ensureHerdAlias(ctx, storedNew)
+	identification.InvalidateTenant(central, models.Tenant{ID: existing.TenantID}, existing.Domain, storedNew)
+	_ = event.Dispatch(ctx, events.DomainUpdated{OldDomain: existing, NewDomain: updated})
+	return storedNew, nil
 }
 
 // LocalDomain returns the hostname to store and redirect to when Herd aliases
@@ -575,13 +641,17 @@ func (p *Package) createJobs() []pipeline.Job {
 		}
 		return out
 	}
-	return []pipeline.Job{
+	out := []pipeline.Job{
 		&lazyCreateDatabase{Package: p},
 		jobs.MigrateDatabase{
 			Open:       p.openTenant,
 			Migrations: p.cfg.TenantMigrations,
 		},
 	}
+	if p.cfg.Database.PermissionControlled {
+		out = append(out, &lazyApplyTenantDBCredentials{Package: p})
+	}
+	return out
 }
 
 func (p *Package) deleteJobs() []pipeline.Job {
@@ -611,14 +681,15 @@ type lazyCreateDatabase struct{ Package *Package }
 func (*lazyCreateDatabase) Name() string { return "CreateDatabase" }
 
 func (j *lazyCreateDatabase) Handle(ctx context.Context, tenant models.Tenant) error {
-	manager, err := j.Package.manager(ctx)
+	manager, users, err := j.Package.managers(ctx)
 	if err != nil {
 		return err
 	}
 	return jobs.CreateDatabase{
 		Manager: manager,
+		Users:   users,
 		NameFor: j.Package.tenantName,
-		URLFor:  j.Package.tenantURL,
+		URLFor:  j.Package.adminTenantURL,
 		Persist: func(ctx context.Context, tenant models.Tenant) error {
 			_, err := model.Query[models.Tenant]().WhereEq("id", tenant.ID).Update(ctx, db.Values{
 				"data": tenant.Data,
@@ -628,25 +699,83 @@ func (j *lazyCreateDatabase) Handle(ctx context.Context, tenant models.Tenant) e
 	}.Handle(ctx, tenant)
 }
 
+type lazyApplyTenantDBCredentials struct{ Package *Package }
+
+func (*lazyApplyTenantDBCredentials) Name() string { return "ApplyTenantDatabaseCredentials" }
+
+func (j *lazyApplyTenantDBCredentials) Handle(ctx context.Context, tenant models.Tenant) error {
+	// Reload tenant data so we see credentials persisted by CreateDatabase.
+	central := Central(ctx)
+	fresh, err := model.Query[models.Tenant]().WhereEq("id", tenant.ID).First(central)
+	if err != nil {
+		return err
+	}
+	_, users, err := j.Package.managers(ctx)
+	if err != nil {
+		return err
+	}
+	return jobs.ApplyTenantDatabaseCredentials{
+		Users: users,
+		OpenAdmin: func(ctx context.Context, databaseURL string) (*db.DB, error) {
+			return db.Open(db.Config{
+				URL:            databaseURL,
+				BasePath:       j.Package.basePath,
+				MaxConnections: 1,
+				Name:           "tenancy-admin-schema",
+			}, j.Package.cfg.Drivers...)
+		},
+		Persist: func(ctx context.Context, tenant models.Tenant) error {
+			_, err := model.Query[models.Tenant]().WhereEq("id", tenant.ID).Update(ctx, db.Values{
+				"data": tenant.Data,
+			})
+			return err
+		},
+	}.Handle(ctx, fresh)
+}
+
 type lazyDeleteDatabase struct{ Package *Package }
 
 func (*lazyDeleteDatabase) Name() string { return "DeleteDatabase" }
 
 func (j *lazyDeleteDatabase) Handle(ctx context.Context, tenant models.Tenant) error {
-	manager, err := j.Package.manager(ctx)
+	manager, users, err := j.Package.managers(ctx)
 	if err != nil {
 		return err
 	}
 	return jobs.DeleteDatabase{
 		Manager: manager,
+		Users:   users,
 		NameFor: j.Package.tenantName,
 		Close:   j.Package.pool.CloseTenant,
 	}.Handle(ctx, tenant)
 }
 
 func (p *Package) manager(ctx context.Context) (database.Manager, error) {
+	m, _, err := p.managers(ctx)
+	return m, err
+}
+
+func (p *Package) managers(ctx context.Context) (database.Manager, database.UserManager, error) {
 	central := db.From(Central(ctx))
-	return database.ManagerFor(central, p.template)
+	if p.cfg.Database.PermissionControlled {
+		users, err := database.ManagerForPermissionControlled(central, p.template)
+		if err != nil {
+			return nil, nil, err
+		}
+		return users, users, nil
+	}
+	m, err := database.ManagerFor(central, p.template)
+	return m, nil, err
+}
+
+// adminTenantURL builds the tenant database URL using the template credentials
+// (admin), ignoring any stored tenancy_db_url that may already use a tenant role.
+func (p *Package) adminTenantURL(tenant models.Tenant) (string, error) {
+	name := tenant.DatabaseName()
+	if name == "" {
+		name = database.DefaultDatabaseName(p.cfg.Database.NamePrefix, tenant.ID)
+	}
+	return database.BuildURL(p.cfg.Database.TemplateURL, p.template, name)
 }
 
 func (p *Package) openTenant(_ context.Context, tenant models.Tenant) (*db.DB, error) {
@@ -682,4 +811,12 @@ func TenantCache(ctx context.Context) *cache.Cache {
 // StoragePath joins a relative key under the tenant filesystem prefix.
 func StoragePath(ctx context.Context, key string) (string, error) {
 	return bootstrappers.StoragePath(ctx, key)
+}
+
+// RootURL returns the tenant root URL override stored by bootstrappers.RootURL,
+// or "" when that bootstrapper is not configured / not yet bootstrapped.
+// go.laravel.com/urls has no context root override; use this helper (or
+// Generator.WithRoot) when building absolute tenant links outside a request.
+func RootURL(ctx context.Context) string {
+	return bootstrappers.RootURLFrom(ctx)
 }

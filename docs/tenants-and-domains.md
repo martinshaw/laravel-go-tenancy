@@ -27,6 +27,16 @@ stored, err := pkg.CreateDomain(ctx, tenant.ID, "tenant.example.com")
 Delete with `pkg.DeleteDomain(ctx, host)` (accepts the production or local Herd
 form).
 
+Rename with `pkg.UpdateDomain(ctx, oldHost, newHost)`: normalizes/rewrites with
+Herd when active, updates the `domains` row, unlinks the old Herd alias and
+links the new one, invalidates resolver cache entries, and dispatches
+`events.DomainUpdated`. Returns the stored new hostname (Herd-rewritten when
+active).
+
+```go
+stored, err := pkg.UpdateDomain(ctx, "old.example.com", "new.example.com")
+```
+
 Single-domain mode (`Identification.SingleDomainTenants = true`) stores the
 hostname on `tenants.domain` and skips the domains table for lookups.
 `CreateTenant` rewrites `tenant.Domain` in place when Herd aliases are active so

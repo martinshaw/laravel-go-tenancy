@@ -111,6 +111,14 @@ type DatabaseConfig struct {
 
 	// IdleTimeout for unused pooled connections (default 5m).
 	IdleTimeout time.Duration
+
+	// PermissionControlled enables per-tenant PostgreSQL LOGIN roles. After
+	// creating a tenant database the package creates a role, grants ownership
+	// (including public schema on PostgreSQL 15+), and rewrites tenancy_db_url
+	// so the pool connects as that role. Credentials are stored on tenant data
+	// as tenancy_db_username / tenancy_db_password. Opt-in; default false.
+	// PostgreSQL only — other drivers reject provisioning when this is true.
+	PermissionControlled bool
 }
 
 // IdentificationConfig configures resolvers and middleware defaults.
@@ -180,6 +188,7 @@ func (c *Config) applyEnv(env *config.Env) {
 	c.Database.TemplateURL = env.String("TENANCY_DATABASE_TEMPLATE_URL", c.Database.TemplateURL)
 	c.Database.NamePrefix = env.String("TENANCY_DATABASE_NAME_PREFIX", c.Database.NamePrefix)
 	c.Database.MaxConnectionsPerTenant = env.Int("TENANCY_DATABASE_MAX_CONNECTIONS", c.Database.MaxConnectionsPerTenant)
+	c.Database.PermissionControlled = env.Bool("TENANCY_DATABASE_PERMISSION_CONTROLLED", c.Database.PermissionControlled)
 	c.MigrateConcurrency = env.Int("TENANCY_MIGRATE_CONCURRENCY", c.MigrateConcurrency)
 	c.SingleDatabase = env.Bool("TENANCY_SINGLE_DATABASE", c.SingleDatabase)
 	c.Identification.Header = env.String("TENANCY_HEADER", c.Identification.Header)
