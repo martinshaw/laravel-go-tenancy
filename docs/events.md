@@ -28,6 +28,9 @@ laravel.Options{
             // e.Domain.Domain is the stored hostname (Herd-rewritten when active)
             return indexHostname(ctx, e.Domain.Domain, e.Domain.TenantID)
         }),
+        laravel.Listen(func(ctx context.Context, e events.DomainUpdated) error {
+            return reindexHostname(ctx, e.OldDomain.Domain, e.NewDomain.Domain)
+        }),
         laravel.Listen(func(ctx context.Context, e events.TenancyInitialized) error {
             return metrics.Inc(ctx, "tenancy.initialized", e.Tenant.ID)
         }),
@@ -49,6 +52,7 @@ must run inside the same transaction.
 | `events.TenantCreated` | After `CreateTenant` (and after auto-provision when enabled) |
 | `events.TenantDeleted` | After `DeleteTenant` finishes teardown, row delete, and Herd unlink |
 | `events.DomainCreated` | After a `domains` row is inserted (`CreateDomain`) |
+| `events.DomainUpdated` | After `UpdateDomain` renames a hostname (`OldDomain`, `NewDomain`) |
 | `events.DomainDeleted` | After a `domains` row is removed (`DeleteDomain`) |
 | `events.TenancyInitialized` | After bootstrappers complete in `Initialize` |
 | `events.TenancyEnded` | After `End` reverts bootstrappers |

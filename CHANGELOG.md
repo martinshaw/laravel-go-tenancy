@@ -1,5 +1,23 @@
 # Changelog
 
+## v0.3.0
+
+- Opt-in permission-controlled PostgreSQL: when
+  `DatabaseConfig.PermissionControlled` /
+  `TENANCY_DATABASE_PERMISSION_CONTROLLED=true`, create/delete pipelines create
+  a LOGIN role per tenant database, persist `tenancy_db_username` /
+  `tenancy_db_password`, rewrite `tenancy_db_url` for the pool, and drop the
+  role on teardown (PostgreSQL 15+ public schema ownership transfer included).
+- Opt-in `bootstrappers.RootURL` (not in the default set) stores a tenant root
+  URL on context; read it with `tenancy.RootURL(ctx)`.
+- `Package.UpdateDomain` renames a domains-table hostname (Herd unlink/link when
+  active, resolver cache invalidation) and dispatches `events.DomainUpdated`.
+- Opt-in `pkg.ScopeSessions()` middleware binds the HTTP session to the current
+  tenant id (`tenancy_tenant_id`); mismatch returns 403. Documented how to omit
+  the Session bootstrapper for shared-cookie central auth.
+- Docs: multi-database, bootstrappers, events, tenants-and-domains, herd,
+  security, configuration.
+
 ## v0.2.1
 
 - Highlight homepage code examples with Shiki (`github-dark-dimmed`, same as

@@ -106,3 +106,25 @@ func TestConfigCodeOverridesEnv(t *testing.T) {
 	}
 	_ = client
 }
+
+func TestConfigPermissionControlledFromEnv(t *testing.T) {
+	dir := t.TempDir()
+	client, pkg := newTestApp(t, dir, appConfig{
+		env: map[string]string{
+			"TENANCY_DATABASE_PERMISSION_CONTROLLED": "true",
+		},
+	})
+	if !pkg.Config().Database.PermissionControlled {
+		t.Fatal("expected PermissionControlled from env")
+	}
+	_ = client
+}
+
+func TestConfigPermissionControlledDefaultsOff(t *testing.T) {
+	dir := t.TempDir()
+	client, pkg := newApp(t, dir)
+	if pkg.Config().Database.PermissionControlled {
+		t.Fatal("PermissionControlled must default false")
+	}
+	_ = client
+}

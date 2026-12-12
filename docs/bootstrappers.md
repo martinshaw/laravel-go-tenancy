@@ -19,6 +19,50 @@ so concurrent requests remain isolated.
 | `bootstrappers.Queue` | Attaches the tenant id for job metadata so queued work can re-enter the same tenant context. |
 | `bootstrappers.Session` | Prefixes session keys with `tenant:{id}` so browser sessions do not leak between tenants on a shared cookie domain. |
 
+## Opt-in: RootURL
+
+`bootstrappers.RootURL` is **not** in the default set. Add it when you need a
+tenant absolute root (`scheme://tenant-host`) on context for mail, jobs, or
+links outside the current request host. Scheme and port come from `APP_URL`;
+the host comes from `tenant.Domain` (single-domain) or the first `domains` row.
+
+```go
+tenancy.New(func(cfg *tenancy.Config) {
+    cfg.Bootstrappers = []tenancy.Bootstrapper{
+        bootstrappers.RootURL{}, // AppURL / SingleDomain wired in Register
+        &bootstrappers.Database{},
+        bootstrappers.Cache{},
+        bootstrappers.Filesystem{},
+        bootstrappers.Queue{},
+        bootstrappers.Session{},
+    }
+})
+```
+
+Read with `tenancy.RootURL(ctx)`. `go.laravel.com/urls` has no context root
+override; use this helper (or `Generator.WithRoot`) when building absolute
+tenant URLs outside a request.
+
+## Omitting the Session bootstrapper
+
+The Session bootstrapper only records a `tenant:{id}` prefix for apps that
+namespace session keys themselves. It does **not** isolate cookie jars.
+
+If central and tenant routes share a cookie domain and you rely on a single
+central auth session (for example WorkOS-style SSO that must remain valid
+across tenant hosts), omit `bootstrappers.Session` from a custom
+`Config.Bootstrappers` list and optionally apply `pkg.ScopeSessions()` on
+tenant route groups so a session bound to one tenant cannot be reused on
+another (mismatch → 403):
+
+```go
+route.Middleware(pkg.PreventCentral(), pkg.ByDomain(), pkg.ScopeSessions()).Group(func(route *routing.Router) {
+    route.Get("/", tenantHome)
+})
+```
+
+`ScopeSessions` is opt-in and never registered globally.
+
 ## Replacing or extending the set
 
 Pass `Config.Bootstrappers` to replace the default list entirely. For multi-database apps, include (or re-add) `*bootstrappers.Database`; `Register` wires the package pool and URL resolver when those fields are nil.

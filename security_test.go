@@ -5,6 +5,8 @@ import (
 	"testing"
 
 	"go.laravel.com/db"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
 
 	"github.com/martinshaw/laravel-go-tenancy"
 	"github.com/martinshaw/laravel-go-tenancy/bootstrappers"
@@ -41,6 +43,24 @@ func TestUnknownDomainIsDenied(t *testing.T) {
 	dir := t.TempDir()
 	client, _ := newApp(t, dir)
 	client.Get("http://missing.test/tenant").AssertNotFound()
+}
+
+func TestScopeSessionsDeniesCrossTenantCookieReuse(t *testing.T) {
+	dir := t.TempDir()
+	client, pkg := newTestApp(t, dir, appConfig{
+		routes: func(route *routing.Router, pkg *tenancy.Package) {
+			route.Middleware(pkg.PreventCentral(), pkg.ByDomain(), pkg.ScopeSessions()).Group(func(route *routing.Router) {
+				route.Get("/scoped", func(r *web.Request) *web.Response {
+					tenant, _ := tenancy.TenantFrom(r)
+					return web.Text(tenant.ID)
+				})
+			})
+		},
+	})
+	_ = createTenant(t, client, pkg, "tenant-a", "a.test")
+	_ = createTenant(t, client, pkg, "tenant-b", "b.test")
+	client.Get("http://a.test/scoped").AssertOK().AssertSee("tenant-a")
+	client.Get("http://b.test/scoped").AssertForbidden()
 }
 
 func TestCentralHostBlockedOnTenantRoutes(t *testing.T) {

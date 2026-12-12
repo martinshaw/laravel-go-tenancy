@@ -32,3 +32,9 @@ type DomainCreated struct {
 type DomainDeleted struct {
 	Domain models.Domain
 }
+
+// DomainUpdated is dispatched after UpdateDomain rewrites a hostname.
+type DomainUpdated struct {
+	OldDomain models.Domain
+	NewDomain models.Domain
+}
